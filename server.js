@@ -1630,7 +1630,11 @@ async function pushSQLToFirebase() {
     }
     _isSyncingFirebase = true;
     try {
-        await _pullFromFirebaseInternal();
+        const pulledOk = await _pullFromFirebaseInternal();
+        if (!pulledOk) {
+            console.warn('[Firebase Sync] No se pudo leer Firebase antes de subir; se cancela subida para NUNCA sobrescribir datos de la nube.');
+            return;
+        }
         const localData = await httpGetJson(`http://127.0.0.1:${PORT}/api/catalogos/all`, false);
         if (localData && typeof localData === 'object') {
             await httpsPutFirebase(localData);
@@ -1681,7 +1685,7 @@ async function pullFromFirebaseToSQL() {
 async function _pullFromFirebaseInternal() {
     try {
         const fb = await httpGetJson(FIREBASE_STORE_URL, true);
-        if (!fb || typeof fb !== 'object') return;
+        if (!fb || typeof fb !== 'object' || fb.error) return false;
         const pool = await getPool();
         const toArr = (v) => Array.isArray(v) ? v.filter(Boolean) : (v && typeof v === 'object' ? Object.values(v).filter(Boolean) : []);
 
@@ -1883,20 +1887,38 @@ async function _pullFromFirebaseInternal() {
                 `).catch(() => {});
         }
 
-        // 8. Sincronizar estado de reset de inventario en FaltantesPicking desde Firebase
-        for (const f of (fb.faltantes || [])) {
-            if (!f || !f.id || !f.reseteadoInventario) continue;
+        // 8. Sincronizar todos los FaltantesPicking desde Firebase (insertar nuevos y actualizar existentes)
+        for (const f of toArr(fb.faltantes)) {
+            if (!f || !f.id || f.eliminado) continue;
+            const fId   = String(f.id).trim().slice(0, 100);
+            const fCod  = String(f.codigoInterno || f.codigo || '').trim().toUpperCase().slice(0, 100);
+            const fDesc = String(f.descripcion || '').trim().slice(0, 500);
+            const fMot  = String(f.motivo || '').trim().slice(0, 255);
+            const fUsr  = String(f.idUsuario || f.id_usuario || f.usuarioId || '').trim().slice(0, 50);
+            const fSuc  = String(f.sucursalId || f.id_sucursal || 'S01').trim().slice(0, 10);
+            const fJson = JSON.stringify({ ...f, codigoInterno: fCod });
             await pool.request()
-                .input('id', sql.VarChar, String(f.id))
-                .input('json', sql.VarChar(sql.MAX), JSON.stringify(f))
+                .input('id',   sql.VarChar, fId)
+                .input('cod',  sql.VarChar, fCod)
+                .input('desc', sql.VarChar, fDesc)
+                .input('mot',  sql.VarChar, fMot)
+                .input('usr',  sql.VarChar, fUsr)
+                .input('suc',  sql.VarChar, fSuc)
+                .input('json', sql.VarChar(sql.MAX), fJson)
                 .query(`
-                    UPDATE dbo.FaltantesPicking
-                    SET datos_json=@json
-                    WHERE id=@id AND ISNULL(resuelto,0)=0
+                    IF EXISTS (SELECT 1 FROM dbo.FaltantesPicking WHERE id=@id)
+                        UPDATE dbo.FaltantesPicking
+                        SET codigo_interno=@cod, descripcion=@desc, motivo=@mot, datos_json=@json
+                        WHERE id=@id AND ISNULL(resuelto,0)=0
+                    ELSE
+                        INSERT INTO dbo.FaltantesPicking (id,codigo_interno,descripcion,motivo,id_usuario,id_sucursal,fecha_registro,resuelto,datos_json)
+                        VALUES (@id,@cod,@desc,@mot,@usr,@suc,GETDATE(),0,@json)
                 `).catch(() => {});
         }
+        return true;
     } catch (e) {
         console.warn('[Firebase Pull] Aviso:', e.message);
+        return false;
     }
 }
 
