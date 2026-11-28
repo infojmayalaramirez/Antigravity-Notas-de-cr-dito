@@ -1777,6 +1777,12 @@ async function _pullFromFirebaseInternal() {
                 `).catch((err) => console.warn('[Firebase Pull Proveedor]', err.message));
         }
 
+        // Mapa rápido de nombres de clientes para completar cliente_nombre cuando venga vacío en la nube
+        const fbClientNames = new Map();
+        for (const c of toArr(fb.clientes)) {
+            if (c && c.id && c.nombre) fbClientNames.set(String(c.id).trim(), String(c.nombre).trim());
+        }
+
         // 3. Notas de crédito creadas o firmadas/canceladas en la nube mientras la laptop estuvo apagada
         for (const n of toArr(fb.notas)) {
             let folNum = parseInt(n.folio || String(n.id || '').replace(/\D/g, ''), 10);
@@ -1790,35 +1796,46 @@ async function _pullFromFirebaseInternal() {
             const idVen = String(n.vendedorId || n.id_vendedor || 'U01').slice(0, 50);
             const idCli = String(n.clienteId || n.id_cliente || '').slice(0, 50);
             const idOpe = String(n.operadorId || n.id_operador || '').slice(0, 50);
-            const cliNom = String(n.clienteNombre || n.cliente_nombre || idCli).slice(0, 200);
+            const resolvedCliName = n.clienteNombre || n.cliente_nombre || fbClientNames.get(idCli) || idCli;
+            const cliNom = String(resolvedCliName).slice(0, 200);
             const opeNom = String(n.operadorNombre || n.operador_nombre || idOpe).slice(0, 200);
             const fechaEm = String(n.fechaEmision || n.fecha_emision || new Date().toISOString().substring(0, 10)).substring(0, 10);
             const monto = parseFloat(n.total || n.monto_total || n.importeDescuento || 0) || 0;
 
-            // Verificar si existe por UID o por Folio y si hay colisión de folio con otro cliente distinto
+            // Verificar si existe por UID, por Folio o por (Cliente + Monto + Fecha) para NUNCA duplicar en ciclos sucesivos
             const checkRes = await pool.request()
                 .input('id', sql.Int, folNum)
                 .input('uidPat', sql.VarChar, uidPat)
+                .input('cli', sql.VarChar, idCli)
+                .input('monto', sql.Decimal(18, 2), monto)
+                .input('fecha', sql.VarChar, fechaEm)
                 .query(`
                     SELECT id_nota, id_cliente, monto_total,
-                           CASE WHEN @uidPat <> '' AND datos_json LIKE @uidPat THEN 1 ELSE 0 END AS same_uid
+                           CASE WHEN @uidPat <> '' AND datos_json LIKE @uidPat THEN 1 ELSE 0 END AS same_uid,
+                           CASE WHEN id_cliente=@cli AND ABS(ISNULL(monto_total,0) - @monto) < 0.02 AND CONVERT(varchar(10), fecha_emision, 23) = @fecha THEN 1 ELSE 0 END AS same_content
                     FROM dbo.Notas
-                    WHERE id_nota=@id OR (@uidPat <> '' AND datos_json LIKE @uidPat)
+                    WHERE id_nota=@id
+                       OR (@uidPat <> '' AND datos_json LIKE @uidPat)
+                       OR (id_cliente=@cli AND ABS(ISNULL(monto_total,0) - @monto) < 0.02 AND CONVERT(varchar(10), fecha_emision, 23) = @fecha)
                 `).catch(() => ({ recordset: [] }));
 
             const rows = checkRes.recordset || [];
             const uidRow = rows.find(r => r.same_uid === 1);
             const idRow = rows.find(r => parseInt(r.id_nota, 10) === folNum);
+            const contentRow = rows.find(r => r.same_content === 1);
 
-            if (!uidRow && idRow && (String(idRow.id_cliente || '') !== idCli || Math.abs((parseFloat(idRow.monto_total) || 0) - monto) >= 0.02)) {
-                // El folio @id ya está ocupado por otra nota distinta: asignar siguiente folio libre para no perder la nota
+            if (!uidRow && !contentRow && idRow && (String(idRow.id_cliente || '') !== idCli || Math.abs((parseFloat(idRow.monto_total) || 0) - monto) >= 0.02)) {
+                // El folio @id ya está ocupado por otra nota distinta y esta nota no existe aún: asignar siguiente folio libre
                 const mxRes = await pool.request().query('SELECT ISNULL(MAX(id_nota), 1000) + 1 AS next_id FROM dbo.Notas');
                 folNum = mxRes.recordset[0].next_id;
                 n.folio = String(folNum).padStart(4, '0');
                 n.id = 'N' + n.folio;
             }
 
-            const targetId = uidRow ? parseInt(uidRow.id_nota, 10) : folNum;
+            const targetId = uidRow ? parseInt(uidRow.id_nota, 10) : (contentRow ? parseInt(contentRow.id_nota, 10) : folNum);
+            n.folio = String(targetId).padStart(4, '0');
+            n.id = 'N' + n.folio;
+            if (!n.clienteNombre && cliNom !== idCli) n.clienteNombre = cliNom;
             const jsonStr = JSON.stringify(n);
 
             await pool.request()
@@ -1851,7 +1868,8 @@ async function _pullFromFirebaseInternal() {
                     END
                     ELSE
                         UPDATE dbo.Notas
-                        SET estado_operacion = CASE WHEN @op='Cancelada' THEN 'Cancelada' ELSE estado_operacion END,
+                        SET cliente_nombre = CASE WHEN ISNULL(cliente_nombre,'')='' OR cliente_nombre=id_cliente THEN @cliNom ELSE cliente_nombre END,
+                            estado_operacion = CASE WHEN @op='Cancelada' THEN 'Cancelada' ELSE estado_operacion END,
                             estado_autorizacion = CASE WHEN @aut IN ('Firmada','Rechazada','Autorizada') THEN @aut ELSE estado_autorizacion END,
                             datos_json = CASE WHEN @op='Cancelada' OR @aut IN ('Firmada','Rechazada') THEN @json ELSE datos_json END
                         WHERE id_nota=@id
