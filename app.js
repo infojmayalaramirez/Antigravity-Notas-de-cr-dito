@@ -2442,10 +2442,59 @@ function initDashboard() {
   
   const notasFisicasActivas = notasActivas.filter(n => isNoteTipoMatch(n, 'Fisico'));
   const countFisicas = notasFisicasActivas.length;
-  const totalFisicasMonto = notasFisicasActivas.reduce((sum, n) => sum + (parseFloat(n.total) || 0), 0);
+  let totalFisicasMonto = 0;
+  let totalFisicasSubtotal = 0;
+  let totalFisicasIeps = 0;
+  let totalFisicasIva = 0;
+
+  notasFisicasActivas.forEach(n => {
+    const nTotal = parseFloat(n.total) || 0;
+    let nSub = parseFloat(n.subtotal) || 0;
+    let nIva = n.iva !== undefined && n.iva !== null ? (parseFloat(n.iva) || 0) : null;
+    let nIeps = n.ieps !== undefined && n.ieps !== null ? (parseFloat(n.ieps) || 0) : null;
+
+    if ((nIva === null && nIeps === null) || (Array.isArray(n.productos) && n.productos.length > 0 && nIva === 0 && nIeps === 0 && Math.abs(nSub - nTotal) < 0.01)) {
+      let calcSub = 0;
+      let calcIva = 0;
+      let calcIeps = 0;
+      (n.productos || []).forEach(p => {
+        if (!p) return;
+        const subRow = (parseFloat(p.cantidad) || 0) * (parseFloat(p.unitario) || 0);
+        const hasIva = p.hasIva !== undefined ? !!p.hasIva : true;
+        const hasIeps = p.hasIeps !== undefined ? !!p.hasIeps : false;
+        calcSub += subRow;
+        if (hasIva) calcIva += subRow * 0.16;
+        if (hasIeps) calcIeps += subRow * 0.08;
+      });
+      if (nIva === null || (nIva === 0 && calcIva > 0)) nIva = calcIva;
+      if (nIeps === null || (nIeps === 0 && calcIeps > 0)) nIeps = calcIeps;
+      if (calcSub > 0 && (nSub <= 0 || Math.abs(nSub - nTotal) < 0.01)) nSub = calcSub;
+    }
+
+    nIva = nIva || 0;
+    nIeps = nIeps || 0;
+    if (nSub <= 0 || (Math.abs(nSub - nTotal) < 0.01 && (nIva > 0 || nIeps > 0))) {
+      nSub = Math.max(0, nTotal - nIva - nIeps);
+    }
+
+    totalFisicasMonto += nTotal;
+    totalFisicasSubtotal += nSub;
+    totalFisicasIeps += nIeps;
+    totalFisicasIva += nIva;
+  });
+
   const elDashFisicas = document.getElementById('dash-total-fisicas');
   if (elDashFisicas) {
-    elDashFisicas.innerHTML = `${countFisicas} <span style="font-size: 17px; color: var(--danger-color); font-weight: 800; margin-left: 6px;">(${formatCurrency(totalFisicasMonto)})</span>`;
+    elDashFisicas.innerHTML = `
+      <div style="display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; line-height:1.15;">
+        <span style="font-size: 22px; color: var(--danger-color); font-weight: 800;">${formatCurrency(totalFisicasMonto)}</span>
+        <span style="font-size: 13px; color: var(--text-muted); font-weight: 700;">(${countFisicas} ${countFisicas === 1 ? 'nota' : 'notas'})</span>
+      </div>
+      <div style="margin-top: 5px; padding-top: 4px; border-top: 1px dashed #cbd5e1; font-size: 11.5px; font-weight: 700; color: #334155; display: flex; flex-wrap: wrap; gap: 4px 10px; line-height: 1.3;">
+        <span>IEPS: <strong style="color:#b45309;">${formatCurrency(totalFisicasIeps)}</strong></span>
+        <span>IVA: <strong style="color:#0284c7;">${formatCurrency(totalFisicasIva)}</strong></span>
+      </div>
+    `;
   }
 
   const totalFin = notasActivas
@@ -2861,7 +2910,7 @@ function renderPieProductosChart(activeNotas) {
   }
 
   const labels = sortedProds.map(item => item.nombre);
-  const dataPercentages = sortedProds.map(item => Math.round((item.cantidad / (totalCant || 1)) * 100));
+  const dataPercentages = sortedProds.map(item => parseFloat(((item.cantidad / (totalCant || 1)) * 100).toFixed(2)));
 
   if (instancePieProductos) instancePieProductos.destroy();
 
@@ -3325,7 +3374,7 @@ function addPhysicalProductRow(data = {}) {
   tr.id = `nf-row-${index}`;
   tr.innerHTML = `
     <td><input type="text" class="form-control nf-code-input" value="${rowData.codigo}" list="datalist-product-codes" oninput="onProductCodeChange(${index}, this.value)" required></td>
-    <td><input type="number" class="form-control nf-cant-input" value="${rowData.cantidad}" min="1" onchange="updateFisicaProduct(${index}, 'cantidad', parseInt(this.value)); calculatePhysicalTotals();" required></td>
+    <td><input type="number" class="form-control nf-cant-input" value="${rowData.cantidad}" min="0.01" step="any" oninput="updateFisicaProduct(${index}, 'cantidad', parseFloat(this.value) || 0); calculatePhysicalTotals();" onchange="updateFisicaProduct(${index}, 'cantidad', parseFloat(this.value) || 0); calculatePhysicalTotals();" required></td>
     <td><input type="text" class="form-control" value="${rowData.pv}" onchange="updateFisicaProduct(${index}, 'pv', this.value)"></td>
     <td><input type="text" class="form-control" value="${rowData.bodega}" onchange="updateFisicaProduct(${index}, 'bodega', this.value)" required></td>
     <td><input type="text" class="form-control nf-desc-input" value="${rowData.descripcion}" list="datalist-product-descs" oninput="onProductDescChange(${index}, this.value)" required></td>
@@ -3342,7 +3391,7 @@ function addPhysicalProductRow(data = {}) {
         <option value="Error Varios" ${rowData.causa === 'Error Varios' || rowData.causa === 'H' || rowData.causa === 'H) Error Varios' ? 'selected' : ''}>H) Error Varios</option>
       </select>
     </td>
-    <td><input type="number" class="form-control nf-unit-input" value="${rowData.unitario}" step="0.01" min="0" onchange="updateFisicaProduct(${index}, 'unitario', parseFloat(this.value)); calculatePhysicalTotals();" required></td>
+    <td><input type="number" class="form-control nf-unit-input" value="${rowData.unitario}" step="any" min="0" oninput="updateFisicaProduct(${index}, 'unitario', parseFloat(this.value) || 0); calculatePhysicalTotals();" onchange="updateFisicaProduct(${index}, 'unitario', parseFloat(this.value) || 0); calculatePhysicalTotals();" required></td>
     <td style="text-align: center;"><input type="checkbox" onchange="updateFisicaProductTax(${index}, 'hasIva', this.checked); calculatePhysicalTotals();" ${rowData.hasIva ? 'checked' : ''}></td>
     <td style="text-align: center;"><input type="checkbox" onchange="updateFisicaProductTax(${index}, 'hasIeps', this.checked); calculatePhysicalTotals();" ${rowData.hasIeps ? 'checked' : ''}></td>
     <td><input type="text" class="form-control nf-importe-row" value="${formatCurrency(rowData.cantidad * rowData.unitario)}" disabled readonly></td>
@@ -4316,7 +4365,7 @@ window.viewNotaDetail = function(notaId, keepView = false) {
 
     tr.innerHTML = `
       <td>${p.codigo}</td>
-      <td>${p.cantidad}</td>
+      <td>${formatQtyMin2(p.cantidad)}</td>
       <td>${p.pv || '-'}</td>
       <td>${p.bodega || '-'}</td>
       <td>${p.descripcion}</td>
@@ -6258,7 +6307,7 @@ function calculateAndRenderStatistics() {
           <td><strong>${p.codigo}</strong></td>
           <td style="max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${p.descripcion}">${p.descripcion}</td>
           <td style="text-align: center;">${p.count}</td>
-          <td style="text-align: center;">${p.cantidadTotal}</td>
+          <td style="text-align: center;">${formatQtyMin2(p.cantidadTotal)}</td>
           <td style="text-align: right; font-weight: bold;">${formatCurrency(p.montoTotal)}</td>
         `;
         tbodyProd.appendChild(tr);
@@ -6321,7 +6370,7 @@ function calculateAndRenderStatistics() {
           <td>${h.cliente}</td>
           <td>${h.vendedor}</td>
           <td>[${h.codigo}] ${h.descripcion}</td>
-          <td style="text-align: center;">${h.cantidad}</td>
+          <td style="text-align: center;">${formatQtyMin2(h.cantidad)}</td>
           <td><span class="badge ${h.isCancelada ? 'badge-danger' : 'badge-cancelada'}" style="${h.isCancelada ? 'background-color:#fee2e2; color:#b91c1c;' : 'background-color:#f1f5f9; color:var(--primary-color);'} border:1px solid var(--border-color);">${h.causa}</span></td>
           <td style="text-align: right;">${formatCurrency(h.unitario)}</td>
           <td style="text-align: right; font-weight: bold;">${formatCurrency(h.total)}</td>
@@ -7032,7 +7081,7 @@ function getPhysicalNoteSummaryPrintHtml(nota) {
       productRowsHtml += `
         <tr>
           <td style="padding: ${cellPad}; text-align: center; border: 1px solid #94a3b8;">${p.codigo || '-'}</td>
-          <td style="padding: ${cellPad}; text-align: center; border: 1px solid #94a3b8;">${p.cantidad || 0}</td>
+          <td style="padding: ${cellPad}; text-align: center; border: 1px solid #94a3b8;">${formatQtyMin2(p.cantidad)}</td>
           <td style="padding: ${cellPad}; text-align: center; border: 1px solid #94a3b8;">${p.pv || '1'}</td>
           <td style="padding: ${cellPad}; text-align: center; border: 1px solid #94a3b8;">${p.bodega || (suc ? suc.nombre : '-')}</td>
           <td style="padding: ${cellPad}; border: 1px solid #94a3b8;">${p.descripcion || '-'}</td>
@@ -7204,7 +7253,7 @@ function getFilledFormatHtml(nota, tipoCopia) {
       tableRowsHtml += `
         <tr>
           <td class="center">${p.codigo}</td>
-          <td class="center">${p.cantidad}</td>
+          <td class="center">${formatQtyMin2(p.cantidad)}</td>
           <td class="center">${p.pv || ''}</td>
           <td class="center">${p.bodega || ''}</td>
           <td>${p.descripcion}</td>
@@ -7430,6 +7479,15 @@ function fillSelect(selectId, items, labelFn, includeEmpty = false) {
 function formatCurrency(num) {
   const val = parseFloat(num) || 0;
   return '$' + val.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// Formatea cantidades garantizando mínimo 2 decimales cuando son productos fraccionados o en kilos (rollo/bolsa)
+function formatQtyMin2(val, forceTwoDecimals = false) {
+  const num = parseFloat(val) || 0;
+  if (forceTwoDecimals || !Number.isInteger(num)) {
+    return num.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  }
+  return num.toLocaleString('es-MX');
 }
 
 // --- BRIEF DESCARGABLE / IMPRIMIBLE DE ESTADÍSTICA DE DEVOLUCIONES Y RANKINGS PARA FIRMA ---
@@ -8055,7 +8113,7 @@ function setupFaltantesPickingView() {
     const descripcion = document.getElementById('pk-descripcion').value.trim();
     const rawCant = parseFloat(document.getElementById('pk-cantidad').value) || 0;
     const esKilo = isPickingProductKiloPromedio(descripcion);
-    const cantidad = esKilo ? (Math.round(rawCant * 100) / 100) : (parseInt(rawCant, 10) || 0);
+    const cantidad = Math.round(rawCant * 10000) / 10000;
     const sucursalId = document.getElementById('pk-sucursal').value;
     const observaciones = document.getElementById('pk-observaciones').value.trim();
 
@@ -8304,7 +8362,7 @@ function renderFaltantesPickingTable() {
         ${item.reseteadoInventario ? `<span class="badge" style="background:#f1f5f9; color:#64748b; font-size:10px; margin-left:4px;"> Inv. Anterior</span>` : ''}
       </td>
       <td style="text-align: center; color: var(--danger-color); font-size: 14px; font-weight: 700;">
-        ${cant} <span style="font-size:11px; font-weight:600; color:#475569;">${esKilo ? 'kg' : 'pzas'}</span>
+        ${formatQtyMin2(cant, esKilo)} <span style="font-size:11px; font-weight:600; color:#475569;">${esKilo ? 'kg' : 'pzas'}</span>
       </td>
       <td>${item.sucursalNombre || 'N/A'}</td>
       <td>${item.usuarioNombre || 'Usuario'} (${item.usuarioRol || 'Rol'})</td>
@@ -8316,7 +8374,7 @@ function renderFaltantesPickingTable() {
   });
 
   const totalEl = document.getElementById('pk-total-units');
-  if (totalEl) totalEl.textContent = (Math.round(totalUnidades * 100) / 100).toLocaleString('es-MX');
+  if (totalEl) totalEl.textContent = formatQtyMin2(Math.round(totalUnidades * 100) / 100);
 
   if (typeof renderPickingConcentradoTable === 'function') renderPickingConcentradoTable();
   if (typeof renderPickingHistorialConteos === 'function') renderPickingHistorialConteos();
@@ -8414,19 +8472,16 @@ function renderFaltantesPickingHorizontalChart(period = 'mes') {
             label: function (context) {
               const itemObj = sorted[context.dataIndex];
               if (itemObj && itemObj.esKilo) {
-                return ` ${context.raw} kg (Promedio de ${itemObj.count} incidencia(s))`;
+                return ` ${formatQtyMin2(context.raw, true)} kg (Promedio de ${itemObj.count} incidencia(s))`;
               }
-              return ` ${context.raw} piezas faltantes en picking`;
+              return ` ${formatQtyMin2(context.raw)} piezas faltantes en picking`;
             }
           }
         }
       },
       scales: {
         x: {
-          beginAtZero: true,
-          ticks: {
-            precision: 0
-          }
+          beginAtZero: true
         }
       }
     }
@@ -8465,16 +8520,18 @@ window.exportFaltantesPickingToCSV = function() {
   let totalUnidades = 0;
 
   items.forEach(n => {
-    const qty = parseInt(n.cantidad) || 0;
+    const qty = parseFloat(n.cantidad) || 0;
+    const esKilo = isPickingProductKiloPromedio(n.descripcion);
     totalUnidades += qty;
     const cleanObs = String(n.observaciones || '').replace(/,/g, ' ');
     const cleanDesc = String(n.descripcion || '').replace(/,/g, ' ');
     const cleanCli = String(n.clienteNombre || '').replace(/,/g, ' ');
-    csvContent += `${n.fecha || ''},"${n.numPicking || ''}","${cleanCli}","${n.sucursalNombre || ''}","${n.codigoInterno || ''}","${cleanDesc}",${qty},"${cleanObs}","${n.usuarioNombre || ''}"\n`;
+    const qtyFormatted = (esKilo || !Number.isInteger(qty)) ? qty.toFixed(2) : qty;
+    csvContent += `${n.fecha || ''},"${n.numPicking || ''}","${cleanCli}","${n.sucursalNombre || ''}","${n.codigoInterno || ''}","${cleanDesc}",${qtyFormatted},"${cleanObs}","${n.usuarioNombre || ''}"\n`;
   });
 
   csvContent += `\nTOTAL REGISTROS,${items.length}\n`;
-  csvContent += `TOTAL UNIDADES FALTANTES,${totalUnidades}\n`;
+  csvContent += `TOTAL UNIDADES FALTANTES,${!Number.isInteger(totalUnidades) ? totalUnidades.toFixed(2) : totalUnidades}\n`;
 
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
@@ -8531,7 +8588,8 @@ window.printFaltantesPickingReport = function() {
       </thead>
       <tbody>
         ${items.map(item => {
-          const qty = parseInt(item.cantidad) || 0;
+          const qty = parseFloat(item.cantidad) || 0;
+          const esKilo = isPickingProductKiloPromedio(item.descripcion);
           totalUnidades += qty;
           return `
             <tr style="border-bottom:1px solid #e2e8f0;">
@@ -8540,7 +8598,7 @@ window.printFaltantesPickingReport = function() {
               <td style="padding:5px;">${item.clienteNombre || ''}</td>
               <td style="padding:5px;">${item.codigoInterno || ''}</td>
               <td style="padding:5px;">${item.descripcion || ''}</td>
-              <td style="padding:5px; text-align:center; font-weight:bold; color:#dc2626;">${qty}</td>
+              <td style="padding:5px; text-align:center; font-weight:bold; color:#dc2626;">${formatQtyMin2(qty, esKilo)} ${esKilo ? 'kg' : ''}</td>
               <td style="padding:5px;">${item.sucursalNombre || ''}</td>
               <td style="padding:5px;">${item.observaciones || 'N/A'}</td>
             </tr>
@@ -8550,7 +8608,7 @@ window.printFaltantesPickingReport = function() {
     </table>
 
     <div style="text-align:right; font-size:13px; font-weight:bold; margin-bottom:30px;">
-      TOTAL UNIDADES FALTANTES EN EL PERÍODO: <span style="color:#dc2626;">${totalUnidades.toLocaleString('es-MX')}</span>
+      TOTAL UNIDADES FALTANTES EN EL PERÍODO: <span style="color:#dc2626;">${formatQtyMin2(totalUnidades)}</span>
     </div>
 
     <div style="margin-top:40px; page-break-inside:avoid;">
@@ -8700,7 +8758,7 @@ function renderPickingConcentradoTable(forceRebuild = false) {
 
   const totalUnidades = Math.round(concentrado.reduce((acc, c) => acc + (c.cantidadTotalFaltante || 0), 0) * 100) / 100;
   if (totalProdsEl) totalProdsEl.textContent = concentrado.length.toLocaleString('es-MX');
-  if (totalUnitsEl) totalUnitsEl.textContent = totalUnidades.toLocaleString('es-MX');
+  if (totalUnitsEl) totalUnitsEl.textContent = formatQtyMin2(totalUnidades);
 
   const newSig = concentrado.map(c => `${c.key}:${c.cantidadTotalFaltante}:${c.incidenciasCicloActivo}:${c.pickings.join(',')}`).join('|');
 
@@ -8749,7 +8807,7 @@ function renderPickingConcentradoTable(forceRebuild = false) {
         </div>
       </td>
       <td style="text-align:center; color:var(--danger-color); font-size:15px; font-weight:800;">
-        ${item.cantidadTotalFaltante} <span style="font-size:11px; font-weight:700; color:${item.esKiloPromedio ? '#0369a1' : '#475569'};">${item.esKiloPromedio ? 'kg (Prom.)' : 'pzas'}</span>
+        ${formatQtyMin2(item.cantidadTotalFaltante, item.esKiloPromedio)} <span style="font-size:11px; font-weight:700; color:${item.esKiloPromedio ? '#0369a1' : '#475569'};">${item.esKiloPromedio ? 'kg (Prom.)' : 'pzas'}</span>
         ${item.esKiloPromedio && item.numIncidencias > 1 ? `<div style="font-size:10px; color:#0369a1; font-weight:600;">Prom. de ${item.numIncidencias} inc.</div>` : ''}
       </td>
       <td style="text-align:center;">
@@ -8855,7 +8913,7 @@ window.printPickingConcentradoParaContar = function() {
                 <strong>(${item.pickings.length})</strong> ${escapeHtmlAttr(item.pickings.join(', '))}
               </td>
               <td style="padding:8px 5px; border:1px solid #000; text-align:center; font-weight:bold; font-size:11.5px; color:#dc2626;">
-                ${item.cantidadTotalFaltante} ${item.esKiloPromedio ? 'kg (Prom.)' : 'pzas'}
+                ${formatQtyMin2(item.cantidadTotalFaltante, item.esKiloPromedio)} ${item.esKiloPromedio ? 'kg (Prom.)' : 'pzas'}
               </td>
               <td style="padding:8px 5px; border:1px solid #000; background:#fafafa;"></td>
               <td style="padding:8px 5px; border:1px solid #000; background:#fafafa;"></td>
@@ -8868,7 +8926,7 @@ window.printPickingConcentradoParaContar = function() {
 
     <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; font-weight:bold; margin-bottom:18px; padding:8px 12px; border:1px solid #000; background:#f8fafc;">
       <div>TOTAL PRODUCTOS DISTINTOS A CONTAR: ${concentrado.length}</div>
-      <div>TOTAL FALTANTE CONCENTRADO (PZAS / KG PROM.): <span style="color:#dc2626;">${(Math.round(totalUnidades * 100) / 100).toLocaleString('es-MX')}</span></div>
+      <div>TOTAL FALTANTE CONCENTRADO (PZAS / KG PROM.): <span style="color:#dc2626;">${formatQtyMin2(Math.round(totalUnidades * 100) / 100)}</span></div>
     </div>
 
     <div style="border:1px solid #000; padding:10px; margin-bottom:28px; min-height:55px; font-size:10.5px;">
@@ -9080,9 +9138,9 @@ function printPickingConteoObject(conteoObj) {
                 ${esKilo ? `<span style="font-size:8.5px; color:#0369a1; font-weight:bold;"> [KG PROM.]</span>` : ''}
               </td>
               <td style="padding:6px 5px; border:1px solid #cbd5e1; font-size:9px;">${escapeHtmlAttr((p.pickings || []).join(', '))}</td>
-              <td style="padding:6px 5px; border:1px solid #cbd5e1; text-align:center; font-weight:bold; color:#dc2626;">${falt} ${esKilo ? 'kg (Prom.)' : 'pzas'}</td>
+              <td style="padding:6px 5px; border:1px solid #cbd5e1; text-align:center; font-weight:bold; color:#dc2626;">${formatQtyMin2(falt, esKilo)} ${esKilo ? 'kg (Prom.)' : 'pzas'}</td>
               <td style="padding:6px 5px; border:1px solid #cbd5e1; text-align:center; font-weight:bold; color:#0f172a;">
-                ${tieneFisico ? `${p.conteoFisico} ${esKilo ? 'kg' : 'pzas'}` : 'S/C'}
+                ${tieneFisico ? `${formatQtyMin2(p.conteoFisico, esKilo)} ${esKilo ? 'kg' : 'pzas'}` : 'S/C'}
               </td>
               <td style="padding:6px 5px; border:1px solid #cbd5e1; font-weight:600;">
                 ${escapeHtmlAttr(p.razon || 'Sin especificar')}
@@ -9098,8 +9156,8 @@ function printPickingConteoObject(conteoObj) {
 
     <div style="display:flex; justify-content:space-between; align-items:center; font-size:11.5px; font-weight:bold; margin-bottom:26px; padding:8px 12px; border:1px solid #000; background:#f8fafc;">
       <div>PRODUCTOS AUDITADOS: ${conteoObj.productos.length}</div>
-      <div>TOTAL FALTANTES REPORTADOS (PZAS / KG PROM.): <span style="color:#dc2626;">${(Math.round(totalFaltante * 100) / 100).toLocaleString('es-MX')}</span></div>
-      <div>TOTAL EXISTENCIA FÍSICA CONTADA: <span style="color:#0284c7;">${(Math.round(totalContado * 100) / 100).toLocaleString('es-MX')}</span></div>
+      <div>TOTAL FALTANTES REPORTADOS (PZAS / KG PROM.): <span style="color:#dc2626;">${formatQtyMin2(Math.round(totalFaltante * 100) / 100)}</span></div>
+      <div>TOTAL EXISTENCIA FÍSICA CONTADA: <span style="color:#0284c7;">${formatQtyMin2(Math.round(totalContado * 100) / 100)}</span></div>
     </div>
 
     <div style="margin-top:35px; page-break-inside:avoid;">
@@ -9193,11 +9251,11 @@ function renderPickingHistorialConteos() {
 
   lista.forEach(c => {
     const prods = Array.isArray(c.productos) ? c.productos : [];
-    const totalFalt = c.totalUnidadesFaltantes || prods.reduce((acc, p) => acc + (parseInt(p.cantidadTotalFaltante, 10) || 0), 0);
+    const totalFalt = c.totalUnidadesFaltantes || prods.reduce((acc, p) => acc + (parseFloat(p.cantidadTotalFaltante) || 0), 0);
     const resumenRazones = prods
       .filter(p => p.razon || p.loSucedido || (p.conteoFisico !== null && p.conteoFisico !== undefined && p.conteoFisico !== ''))
       .slice(0, 3)
-      .map(p => `${p.codigoInterno}: ${p.conteoFisico !== null && p.conteoFisico !== undefined && p.conteoFisico !== '' ? `Contado=${p.conteoFisico}` : ''} ${p.razon ? `(${p.razon})` : ''} ${p.loSucedido ? `- ${p.loSucedido}` : ''}`.trim())
+      .map(p => `${p.codigoInterno}: ${p.conteoFisico !== null && p.conteoFisico !== undefined && p.conteoFisico !== '' ? `Contado=${formatQtyMin2(p.conteoFisico, p.esKiloPromedio)}` : ''} ${p.razon ? `(${p.razon})` : ''} ${p.loSucedido ? `- ${p.loSucedido}` : ''}`.trim())
       .join(' | ');
 
     const tr = document.createElement('tr');
@@ -9206,7 +9264,7 @@ function renderPickingHistorialConteos() {
       <td>${escapeHtmlAttr(c.fecha || '')}</td>
       <td>${escapeHtmlAttr(c.responsable || c.usuarioNombre || '')}</td>
       <td style="text-align:center;"><span class="badge badge-secondary">${prods.length} prod(s)</span></td>
-      <td style="text-align:center; font-weight:700; color:var(--danger-color);">${totalFalt}</td>
+      <td style="text-align:center; font-weight:700; color:var(--danger-color);">${formatQtyMin2(totalFalt)}</td>
       <td style="font-size:11.5px; max-width:280px;">${escapeHtmlAttr(resumenRazones || 'Sin detalle individual')}</td>
       <td style="font-size:11.5px;">${escapeHtmlAttr(c.observaciones || c.notasGenerales || '-')}</td>
       <td style="text-align:center; white-space:nowrap;">
