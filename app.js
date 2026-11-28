@@ -1203,8 +1203,8 @@ async function fetchAPIData() {
             const srvFact = String(srv.factura || '').trim();
             const srvFecha = String(srv.fechaEmision || srv.fecha_emision || '').substring(0, 10);
             if (srvCli && locCli && srvCli === locCli && Math.abs(srvMonto - locMonto) < 0.02) {
+              if (srvFecha === locFecha) return true;
               if (locFact && srvFact && locFact === srvFact) return true;
-              if (!locFact && srvFecha === locFecha) return true;
             }
             return false;
           });
