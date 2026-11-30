@@ -251,15 +251,20 @@
               <div class="metric-info">
                 <div class="metric-value" id="dash-total-fisicas">
                   <div style="display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; line-height:1.15;">
-                    <span style="font-size: 22px; color: var(--danger-color); font-weight: 800;">$0.00</span>
-                    <span style="font-size: 13px; color: var(--text-muted); font-weight: 700;">(0 notas)</span>
+                    <span style="font-size: 21px; color: var(--danger-color); font-weight: 800;">$0.00</span>
+                    <span style="font-size: 12.5px; color: var(--text-muted); font-weight: 700;">(0 notas)</span>
                   </div>
-                  <div style="margin-top: 5px; padding-top: 4px; border-top: 1px dashed #cbd5e1; font-size: 11.5px; font-weight: 700; color: #334155; display: flex; flex-wrap: wrap; gap: 4px 10px; line-height: 1.3;">
-                    <span>IEPS: <strong style="color:#b45309;">$0.00</strong></span>
-                    <span>IVA: <strong style="color:#0284c7;">$0.00</strong></span>
+                  <div
+                    style="margin-top: 5px; padding-top: 5px; border-top: 1px dashed #cbd5e1; font-size: 11.5px; font-weight: 700; color: #334155; display: flex; flex-direction: column; gap: 2px; line-height: 1.35;">
+                    <div>Importe: <strong style="color:#0f172a;">$0.00</strong></div>
+                    <div style="display:flex; flex-wrap:wrap; gap: 4px 10px;">
+                      <span>IVA: <strong style="color:#0284c7;">$0.00</strong></span>
+                      <span>IEPS: <strong style="color:#b45309;">$0.00</strong></span>
+                    </div>
+                    <div>Total Neto: <strong style="color:var(--danger-color);">$0.00</strong></div>
                   </div>
                 </div>
-                <div class="metric-label">Total Físicas (Monto e Impuestos IEPS / IVA)</div>
+                <div class="metric-label">Total Notas Físicas (Importe, IVA, IEPS y Total Neto)</div>
               </div>
             </div>
             <div class="metric-card success">
@@ -2187,9 +2192,10 @@
                     required>
                 </div>
                 <div class="form-group">
-                  <label id="label-pk-cantidad">Cantidad Faltante (Piezas / Cajas o Kilos en Rollo/Bolsa) <span style="color:red;">*</span></label>
-                  <input type="number" id="pk-cantidad" class="form-control" min="0.01" step="any" placeholder="Ej. 5 (o Kilos si es Rollo/Bolsa)"
-                    required>
+                  <label id="label-pk-cantidad">Cantidad Faltante (Piezas / Cajas o Kilos en Rollo/Bolsa) <span
+                      style="color:red;">*</span></label>
+                  <input type="number" id="pk-cantidad" class="form-control" min="0.01" step="any"
+                    placeholder="Ej. 5 (o Kilos si es Rollo/Bolsa)" required>
                 </div>
                 <div class="form-group">
                   <label>Sucursal <span style="color:red;">*</span></label>
@@ -2200,7 +2206,9 @@
               </div>
 
               <!-- Aviso en vivo de Kilos (Rollo/Bolsa) y Stop de 5 Incidencias -->
-              <div id="pk-stop-alert-banner" class="hidden" style="margin-top: 12px; padding: 10px 14px; border-radius: 6px; font-size: 12.5px; font-weight: 600;"></div>
+              <div id="pk-stop-alert-banner" class="hidden"
+                style="margin-top: 12px; padding: 10px 14px; border-radius: 6px; font-size: 12.5px; font-weight: 600;">
+              </div>
 
               <div class="form-group" style="margin-top: 12px;">
                 <label>Observaciones / Causa de Faltante</label>
@@ -2208,7 +2216,8 @@
                   placeholder="Ej. Sin existencias en pasillo principal al momento de surtir">
               </div>
 
-              <div style="margin-top: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+              <div
+                style="margin-top: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
                 <div>
                   <button type="button" id="btn-pk-reset-inventario-general" class="btn btn-danger hidden"
                     onclick="resetIncidenciasPickingInventarioGeneral()"
@@ -2216,14 +2225,16 @@
                     <i class="fa-solid fa-rotate"></i> 🛑 Reset de Incidencias por Inventario General (Solo Admin)
                   </button>
                 </div>
-                <button type="submit" id="btn-submit-faltante-picking" class="btn btn-primary" style="height: 42px; padding: 0 24px; font-weight: 700;">
+                <button type="submit" id="btn-submit-faltante-picking" class="btn btn-primary"
+                  style="height: 42px; padding: 0 24px; font-weight: 700;">
                   <i class="fa-solid fa-plus-circle"></i> Registrar Faltante en Picking
                 </button>
               </div>
             </form>
 
             <!-- Panel de Productos con Stop 5/5 ("Enterado que están botando") -->
-            <div id="pk-botando-status-panel" class="hidden" style="margin-top: 16px; padding: 12px 14px; background: #fef2f2; border: 1px solid #fecaca; border-left: 5px solid #dc2626; border-radius: 6px;">
+            <div id="pk-botando-status-panel" class="hidden"
+              style="margin-top: 16px; padding: 12px 14px; background: #fef2f2; border: 1px solid #fecaca; border-left: 5px solid #dc2626; border-radius: 6px;">
               <!-- Dinámico -->
             </div>
           </div>
@@ -2445,8 +2456,8 @@
   </div>
 
   <!-- Scripts -->
-  <script src="mockData.js?v=53"></script>
-  <script src="app.js?v=53"></script>
+  <script src="mockData.js?v=54"></script>
+  <script src="app.js?v=54"></script>
 
   <!-- Inicialización de Gráficas de Inteligencia de Negocio (Chart.js) -->
   <script>
