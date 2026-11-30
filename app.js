@@ -2486,17 +2486,16 @@ function initDashboard() {
   const elDashFisicas = document.getElementById('dash-total-fisicas');
   if (elDashFisicas) {
     elDashFisicas.innerHTML = `
-      <div style="display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; line-height:1.15;">
-        <span style="font-size: 21px; color: var(--danger-color); font-weight: 800;">${formatCurrency(totalFisicasMonto)}</span>
-        <span style="font-size: 12.5px; color: var(--text-muted); font-weight: 700;">(${countFisicas} ${countFisicas === 1 ? 'nota' : 'notas'})</span>
+      <div style="font-size: 13px; font-weight: 800; color: #0f172a; line-height: 1.25;">
+        Importe: <span style="font-size: 17px; color: #0f172a;">${formatCurrency(totalFisicasSubtotal)}</span>
+        <span style="font-size: 11.5px; color: var(--text-muted); font-weight: 700;">(${countFisicas} ${countFisicas === 1 ? 'nota' : 'notas'})</span>
       </div>
-      <div style="margin-top: 5px; padding-top: 5px; border-top: 1px dashed #cbd5e1; font-size: 11.5px; font-weight: 700; color: #334155; display: flex; flex-direction: column; gap: 2px; line-height: 1.35;">
-        <div>Importe: <strong style="color:#0f172a;">${formatCurrency(totalFisicasSubtotal)}</strong></div>
-        <div style="display:flex; flex-wrap:wrap; gap: 4px 10px;">
-          <span>IVA: <strong style="color:#0284c7;">${formatCurrency(totalFisicasIva)}</strong></span>
-          <span>IEPS: <strong style="color:#b45309;">${formatCurrency(totalFisicasIeps)}</strong></span>
-        </div>
-        <div>Total Neto: <strong style="color:var(--danger-color);">${formatCurrency(totalFisicasMonto)}</strong></div>
+      <div style="margin-top: 4px; padding-top: 4px; border-top: 1px dashed #cbd5e1; font-size: 12px; font-weight: 700; color: #334155; display: flex; flex-wrap: wrap; gap: 4px 12px; line-height: 1.35;">
+        <span>IVA: <strong style="color:#0284c7;">${formatCurrency(totalFisicasIva)}</strong></span>
+        <span>IEPS: <strong style="color:#b45309;">${formatCurrency(totalFisicasIeps)}</strong></span>
+      </div>
+      <div style="margin-top: 4px; padding-top: 4px; border-top: 1px solid #cbd5e1; font-size: 14px; font-weight: 800; color: var(--danger-color); line-height: 1.2;">
+        Total Neto: <span style="font-size: 20px;">${formatCurrency(totalFisicasMonto)}</span>
       </div>
     `;
   }
