@@ -2327,6 +2327,7 @@ function refreshCurrentView() {
       if (typeof refreshAllModuleDropdowns === 'function') refreshAllModuleDropdowns();
       if (typeof generateReport === 'function') generateReport();
       if (typeof calculateAndRenderStatistics === 'function') calculateAndRenderStatistics();
+      if (typeof renderCuadreSapReport === 'function') renderCuadreSapReport();
       break;
     case 'faltantes-picking':
       setupFaltantesPickingView();
@@ -4687,6 +4688,9 @@ function refreshAllModuleDropdowns() {
   fillSelect('stats-cliente', clientes, c => `[${c.codigoInterno}] ${c.nombre}`, true);
   fillSelect('stats-proveedor', activeProvs, p => p.nombre, true);
 
+  fillSelect('sap-sucursal', activeSucs, s => s.nombre, true);
+  fillSelect('sap-cliente', clientes, c => `[${c.codigoInterno}] ${c.nombre}`, true);
+
   // 7. Faltantes Picking Form & Filters
   fillSelect('pk-cliente', clientes, c => `[${c.codigoInterno}] ${c.nombre}`);
   fillSelect('pk-sucursal', activeSucs, s => s.nombre);
@@ -5885,41 +5889,61 @@ function setupReportesView() {
   // Pestañas
   const tabGeneral = document.getElementById('tab-rep-general');
   const tabStats = document.getElementById('tab-rep-statistics');
+  const tabCuadreSap = document.getElementById('tab-rep-cuadre-sap');
   const panelGeneral = document.getElementById('panel-rep-general');
   const panelStats = document.getElementById('panel-rep-statistics');
+  const panelCuadreSap = document.getElementById('panel-rep-cuadre-sap');
+
+  const activateRepTab = (activeBtn, activePanel) => {
+    [tabGeneral, tabStats, tabCuadreSap].forEach(t => {
+      if (!t) return;
+      t.style.borderBottom = 'none';
+      t.style.color = 'var(--text-muted)';
+      t.style.fontWeight = '600';
+    });
+    [panelGeneral, panelStats, panelCuadreSap].forEach(p => {
+      if (p) p.classList.add('hidden');
+    });
+    if (activeBtn) {
+      activeBtn.style.borderBottom = '3px solid var(--accent-color)';
+      activeBtn.style.color = 'var(--primary-color)';
+      activeBtn.style.fontWeight = '700';
+    }
+    if (activePanel) activePanel.classList.remove('hidden');
+  };
 
   if (tabGeneral && tabStats && panelGeneral && panelStats) {
     tabGeneral.addEventListener('click', (e) => {
       e.preventDefault();
-      tabGeneral.style.borderBottom = '3px solid var(--accent-color)';
-      tabGeneral.style.color = 'var(--primary-color)';
-      tabGeneral.style.fontWeight = '700';
-
-      tabStats.style.borderBottom = 'none';
-      tabStats.style.color = 'var(--text-muted)';
-      tabStats.style.fontWeight = '600';
-
-      panelGeneral.classList.remove('hidden');
-      panelStats.classList.add('hidden');
+      activateRepTab(tabGeneral, panelGeneral);
       generateReport();
     });
 
     tabStats.addEventListener('click', (e) => {
       e.preventDefault();
-      tabStats.style.borderBottom = '3px solid var(--accent-color)';
-      tabStats.style.color = 'var(--primary-color)';
-      tabStats.style.fontWeight = '700';
-
-      tabGeneral.style.borderBottom = 'none';
-      tabGeneral.style.color = 'var(--text-muted)';
-      tabGeneral.style.fontWeight = '600';
-
-      panelGeneral.classList.add('hidden');
-      panelStats.classList.remove('hidden');
-
+      activateRepTab(tabStats, panelStats);
       calculateAndRenderStatistics();
     });
+
+    if (tabCuadreSap && panelCuadreSap) {
+      tabCuadreSap.addEventListener('click', (e) => {
+        e.preventDefault();
+        activateRepTab(tabCuadreSap, panelCuadreSap);
+        ensureDefaultCuadreSapDates();
+        renderCuadreSapReport();
+      });
+    }
   }
+
+  fillSelect('sap-sucursal', sucursales, s => s.nombre, true);
+  fillSelect('sap-cliente', clientes, c => `[${c.codigoInterno}] ${c.nombre}`, true);
+
+  ['sap-tipo-nota', 'sap-sucursal', 'sap-cliente', 'sap-fecha-inicio', 'sap-fecha-fin', 'sap-incluir-canceladas'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('change', () => renderCuadreSapReport());
+    }
+  });
 
   document.getElementById('btn-generate-report')?.addEventListener('click', () => {
     generateReport();
@@ -5963,10 +5987,366 @@ function setupReportesView() {
     }
   });
 
-  // Ejecutar render inicial completo de ambas vistas
+  // Ejecutar render inicial completo de vistas
   generateReport();
   calculateAndRenderStatistics();
+  ensureDefaultCuadreSapDates();
+  renderCuadreSapReport();
 }
+
+// --- REPORTE 1 A 1 PARA CUADRE CONTRA SAP (IMPORTE, IVA, IEPS, TOTAL NETO) ---
+function getNotaTaxBreakdown(n) {
+  const nTotal = parseFloat(n.total || n.monto_total || n.montoTotal || n.importeDescuento || 0) || 0;
+  if (!isNoteTipoMatch(n, 'Fisico')) {
+    return { importe: nTotal, iva: 0, ieps: 0, total: nTotal };
+  }
+  let nSub = parseFloat(n.subtotal) || 0;
+  let nIva = n.iva !== undefined && n.iva !== null ? (parseFloat(n.iva) || 0) : null;
+  let nIeps = n.ieps !== undefined && n.ieps !== null ? (parseFloat(n.ieps) || 0) : null;
+
+  if ((nIva === null && nIeps === null) || (Array.isArray(n.productos) && n.productos.length > 0 && nIva === 0 && nIeps === 0 && Math.abs(nSub - nTotal) < 0.01)) {
+    let calcSub = 0;
+    let calcIva = 0;
+    let calcIeps = 0;
+    (n.productos || []).forEach(p => {
+      if (!p) return;
+      const subRow = (parseFloat(p.cantidad) || 0) * (parseFloat(p.unitario) || 0);
+      const hasIva = p.hasIva !== undefined ? !!p.hasIva : true;
+      const hasIeps = p.hasIeps !== undefined ? !!p.hasIeps : false;
+      calcSub += subRow;
+      if (hasIva) calcIva += subRow * 0.16;
+      if (hasIeps) calcIeps += subRow * 0.08;
+    });
+    if (nIva === null || (nIva === 0 && calcIva > 0)) nIva = calcIva;
+    if (nIeps === null || (nIeps === 0 && calcIeps > 0)) nIeps = calcIeps;
+    if (calcSub > 0 && (nSub <= 0 || Math.abs(nSub - nTotal) < 0.01)) nSub = calcSub;
+  }
+
+  nIva = Math.round((nIva || 0) * 100) / 100;
+  nIeps = Math.round((nIeps || 0) * 100) / 100;
+  if (nSub <= 0 || (Math.abs(nSub - nTotal) < 0.01 && (nIva > 0 || nIeps > 0))) {
+    nSub = Math.max(0, Math.round((nTotal - nIva - nIeps) * 100) / 100);
+  } else {
+    nSub = Math.round(nSub * 100) / 100;
+  }
+  return { importe: nSub, iva: nIva, ieps: nIeps, total: Math.round(nTotal * 100) / 100 };
+}
+
+function ensureDefaultCuadreSapDates() {
+  const fIniEl = document.getElementById('sap-fecha-inicio');
+  const fFinEl = document.getElementById('sap-fecha-fin');
+  if (!fIniEl || !fFinEl) return;
+  if (fIniEl.value || fFinEl.value || fIniEl.dataset.userTouched === 'true') return;
+
+  const curMes = localMonthStr();
+  const hasThisMonth = (notas || []).some(n =>
+    isNoteTipoMatch(n, 'Fisico') &&
+    getNotaDisplayState(n) !== 'Cancelada' &&
+    String(n.fechaEmision || '').startsWith(curMes)
+  );
+  setCuadreSapPeriod(hasThisMonth ? 'mes_actual' : 'mes_anterior', false);
+}
+
+window.setCuadreSapPeriod = function(period, triggerRender = true) {
+  const fIniEl = document.getElementById('sap-fecha-inicio');
+  const fFinEl = document.getElementById('sap-fecha-fin');
+  if (!fIniEl || !fFinEl) return;
+  fIniEl.dataset.userTouched = 'true';
+
+  const now = new Date();
+  if (period === 'mes_actual') {
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const first = new Date(y, m, 1);
+    const last = new Date(y, m + 1, 0);
+    fIniEl.value = localDateStr(first);
+    fFinEl.value = localDateStr(last);
+  } else if (period === 'mes_anterior') {
+    const y = now.getFullYear();
+    const m = now.getMonth() - 1;
+    const first = new Date(y, m, 1);
+    const last = new Date(y, m + 1, 0);
+    fIniEl.value = localDateStr(first);
+    fFinEl.value = localDateStr(last);
+  } else {
+    fIniEl.value = '';
+    fFinEl.value = '';
+  }
+  if (triggerRender) renderCuadreSapReport();
+};
+
+function getCuadreSapFilteredData() {
+  const tipoSel = document.getElementById('sap-tipo-nota')?.value ?? 'Fisico';
+  const sucId = document.getElementById('sap-sucursal')?.value || '';
+  const cliId = document.getElementById('sap-cliente')?.value || '';
+  const fInicio = document.getElementById('sap-fecha-inicio')?.value || '';
+  const fFin = document.getElementById('sap-fecha-fin')?.value || '';
+  const incluirCanceladas = !!document.getElementById('sap-incluir-canceladas')?.checked;
+
+  let base = (notas || []).filter(n => {
+    if (tipoSel && !isNoteTipoMatch(n, tipoSel)) return false;
+    if (sucId && !isNoteSucursalMatch(n, sucId)) return false;
+    if (cliId && !isNoteClienteMatch(n, cliId)) return false;
+    if ((fInicio || fFin) && !isNoteDateMatch(n, fInicio, fFin)) return false;
+    if (currentUser && currentUser.rol === 'Gerente' && n.sucursalId && n.sucursalId !== currentUser.sucursalId) return false;
+    return true;
+  });
+
+  // Ordenar por Folio ascendente para cuadrar 1 a 1 en orden consecutivo contra SAP
+  base.sort((a, b) => (parseInt(a.folio, 10) || 0) - (parseInt(b.folio, 10) || 0));
+
+  const canceladasCount = base.filter(n => getNotaDisplayState(n) === 'Cancelada').length;
+  const rows = incluirCanceladas ? base : base.filter(n => getNotaDisplayState(n) !== 'Cancelada');
+
+  let sumImporte = 0;
+  let sumIva = 0;
+  let sumIeps = 0;
+  let sumNeto = 0;
+  let activasCount = 0;
+
+  const enriched = rows.map(n => {
+    const st = getNotaDisplayState(n);
+    const isCancelada = st === 'Cancelada';
+    const tax = getNotaTaxBreakdown(n);
+    const cli = (clientes || []).find(c => String(c.id) === String(n.clienteId));
+    const suc = (sucursales || []).find(s => String(s.id) === String(n.sucursalId));
+    const ven = getNoteEffectiveVendorObj(n);
+    const facturasStr = (Array.isArray(n.facturas) && n.facturas.length > 0)
+      ? n.facturas.map(f => typeof f === 'object' ? f.numero : f).filter(Boolean).join(', ')
+      : (n.factura || '');
+
+    if (!isCancelada) {
+      activasCount++;
+      sumImporte += tax.importe;
+      sumIva += tax.iva;
+      sumIeps += tax.ieps;
+      sumNeto += tax.total;
+    }
+
+    return {
+      nota: n,
+      folioLabel: `${n.folio || ''}${n.serie ? '-' + n.serie : ''}`,
+      fechaEmision: String(n.fechaEmision || '').substring(0, 10),
+      fechaAplicacion: String(n.fechaAplicacion || n.fechaEmision || '').substring(0, 10),
+      tipoLabel: isNoteTipoMatch(n, 'Fisico') ? 'Física' : 'Financiera',
+      sucursalNombre: suc ? suc.nombre : (n.sucursalNombre || n.sucursalId || 'N/A'),
+      clienteNombre: cli ? cli.nombre : (n.clienteNombre || 'Cliente General'),
+      vendedorNombre: ven ? ven.nombre : 'N/A',
+      facturas: facturasStr,
+      estado: st,
+      isCancelada,
+      importe: tax.importe,
+      iva: tax.iva,
+      ieps: tax.ieps,
+      total: tax.total
+    };
+  });
+
+  return {
+    rows: enriched,
+    activasCount,
+    canceladasCount,
+    sumImporte: Math.round(sumImporte * 100) / 100,
+    sumIva: Math.round(sumIva * 100) / 100,
+    sumIeps: Math.round(sumIeps * 100) / 100,
+    sumNeto: Math.round(sumNeto * 100) / 100,
+    periodoText: (fInicio || fFin) ? `${fInicio || 'Inicio'} al ${fFin || 'Hoy'}` : 'Todo el Historial',
+    tipoLabel: tipoSel === 'Fisico' ? 'Notas Físicas' : (tipoSel === 'Financiero' ? 'Notas Financieras' : 'Todas las Notas')
+  };
+}
+
+window.renderCuadreSapReport = function() {
+  const tbody = document.querySelector('#table-rep-cuadre-sap tbody');
+  const tfoot = document.getElementById('tfoot-rep-cuadre-sap');
+  if (!tbody) return;
+
+  const data = getCuadreSapFilteredData();
+  window._lastCuadreSapData = data;
+
+  const elCount = document.getElementById('sap-kpi-count');
+  const elCanc = document.getElementById('sap-kpi-canceladas');
+  const elImp = document.getElementById('sap-kpi-importe');
+  const elIva = document.getElementById('sap-kpi-iva');
+  const elIeps = document.getElementById('sap-kpi-ieps');
+  const elNeto = document.getElementById('sap-kpi-neto');
+
+  if (elCount) elCount.textContent = data.activasCount;
+  if (elCanc) elCanc.textContent = `${data.canceladasCount} cancelada(s) excluida(s) de totales`;
+  if (elImp) elImp.textContent = formatCurrency(data.sumImporte);
+  if (elIva) elIva.textContent = formatCurrency(data.sumIva);
+  if (elIeps) elIeps.textContent = formatCurrency(data.sumIeps);
+  if (elNeto) elNeto.textContent = formatCurrency(data.sumNeto);
+
+  tbody.innerHTML = '';
+  if (data.rows.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:22px; color:var(--text-muted);">No hay notas para los filtros seleccionados. Usa los botones <strong>Mes Anterior</strong>, <strong>Este Mes</strong> o <strong>Todo</strong> arriba.</td></tr>`;
+    if (tfoot) tfoot.innerHTML = '';
+    return;
+  }
+
+  data.rows.forEach((r, idx) => {
+    const tr = document.createElement('tr');
+    const strike = r.isCancelada ? 'text-decoration:line-through; color:#94a3b8;' : '';
+    if (r.isCancelada) tr.style.backgroundColor = '#f8fafc';
+    tr.innerHTML = `
+      <td style="text-align:center; color:#64748b; font-weight:600;">${idx + 1}</td>
+      <td><strong style="${strike}">${escapeHtmlAttr(r.folioLabel)}</strong></td>
+      <td style="white-space:nowrap; ${strike}">${escapeHtmlAttr(r.fechaEmision)}</td>
+      <td style="${strike}">${escapeHtmlAttr(r.clienteNombre)}</td>
+      <td style="font-family:monospace; font-size:11.5px; ${strike}">${escapeHtmlAttr(r.facturas || '-')}</td>
+      <td><span class="badge badge-${r.estado.toLowerCase()}">${escapeHtmlAttr(r.estado)}</span></td>
+      <td style="text-align:right; font-weight:600; ${strike}">${formatCurrency(r.importe)}</td>
+      <td style="text-align:right; color:#0284c7; font-weight:600; ${strike}">${formatCurrency(r.iva)}</td>
+      <td style="text-align:right; color:#b45309; font-weight:600; ${strike}">${formatCurrency(r.ieps)}</td>
+      <td style="text-align:right; font-weight:800; color:${r.isCancelada ? '#94a3b8' : 'var(--danger-color)'}; ${strike}">${formatCurrency(r.total)}</td>
+      <td style="text-align:center;">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="viewNotaDetail('${escapeHtmlAttr(r.nota.id)}')" title="Ver productos y detalle de esta nota" style="padding:2px 8px;">
+          <i class="fa-solid fa-eye"></i>
+        </button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  if (tfoot) {
+    tfoot.innerHTML = `
+      <tr style="background:#f1f5f9; border-top:2px solid #0f172a; font-weight:800; font-size:13px;">
+        <td colspan="6" style="text-align:right; padding:10px 8px;">TOTALES ACTIVOS (${data.activasCount} NOTAS):</td>
+        <td style="text-align:right; padding:10px 8px; color:#0f172a;">${formatCurrency(data.sumImporte)}</td>
+        <td style="text-align:right; padding:10px 8px; color:#0284c7;">${formatCurrency(data.sumIva)}</td>
+        <td style="text-align:right; padding:10px 8px; color:#b45309;">${formatCurrency(data.sumIeps)}</td>
+        <td style="text-align:right; padding:10px 8px; color:#dc2626; font-size:14px;">${formatCurrency(data.sumNeto)}</td>
+        <td></td>
+      </tr>
+    `;
+  }
+};
+
+window.exportCuadreSapToCSV = function() {
+  const data = getCuadreSapFilteredData();
+  if (!data.rows || data.rows.length === 0) {
+    alert('No hay notas en la lista actual para exportar.');
+    return;
+  }
+  const fechaHoy = localDateStr();
+  const q = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+
+  let csv = '\uFEFF';
+  csv += 'CASA AYALA - REPORTE DE CUADRE 1 A 1 CONTRA SAP\n';
+  csv += `Tipo,${q(data.tipoLabel)},Periodo,${q(data.periodoText)},Fecha Descarga,${fechaHoy}\n\n`;
+  csv += '#,Folio,Fecha Emision,Fecha Aplicacion,Tipo,Sucursal,Cliente,Facturas,Vendedor,Estado,Importe (Subtotal),IVA (16%),IEPS (8%),Total Neto,Cuadre SAP (OK/Dif)\n';
+
+  data.rows.forEach((r, idx) => {
+    csv += [
+      idx + 1,
+      q(r.folioLabel),
+      r.fechaEmision,
+      r.fechaAplicacion,
+      q(r.tipoLabel),
+      q(r.sucursalNombre),
+      q(r.clienteNombre),
+      q(r.facturas),
+      q(r.vendedorNombre),
+      q(r.estado),
+      r.isCancelada ? '0.00' : r.importe.toFixed(2),
+      r.isCancelada ? '0.00' : r.iva.toFixed(2),
+      r.isCancelada ? '0.00' : r.ieps.toFixed(2),
+      r.isCancelada ? '0.00' : r.total.toFixed(2),
+      '""'
+    ].join(',') + '\n';
+  });
+
+  csv += `\n,TOTALES ACTIVOS (${data.activasCount} notas),,,,,,,,,${data.sumImporte.toFixed(2)},${data.sumIva.toFixed(2)},${data.sumIeps.toFixed(2)},${data.sumNeto.toFixed(2)},\n`;
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `CasaAyala_Cuadre_SAP_1a1_${fechaHoy}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+};
+
+window.printCuadreSapReport = function() {
+  const data = getCuadreSapFilteredData();
+  if (!data.rows || data.rows.length === 0) {
+    alert('No hay notas en la lista actual para imprimir.');
+    return;
+  }
+  const printArea = document.getElementById('print-area');
+  if (!printArea) return;
+
+  printArea.innerHTML = '';
+  const div = document.createElement('div');
+  div.style.padding = '16px';
+  div.style.fontFamily = 'Inter, sans-serif';
+  div.style.color = '#000';
+
+  div.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #0284c7; padding-bottom:8px; margin-bottom:12px;">
+      <div>
+        <h2 style="margin:0; font-size:16px; color:#0f172a;">CASA AYALA — CUADRE DE NOTAS DE CRÉDITO 1 A 1 (SAP)</h2>
+        <div style="font-size:11px; color:#334155; font-weight:600;">${escapeHtmlAttr(data.tipoLabel)} | Desglose por Folio: Importe, IVA (16%), IEPS (8%) y Total Neto</div>
+      </div>
+      <div style="text-align:right; font-size:10.5px;">
+        <div><strong>Período:</strong> ${escapeHtmlAttr(data.periodoText)}</div>
+        <div><strong>Fecha Emisión:</strong> ${localDateStr()}</div>
+        <div><strong>Notas Activas:</strong> ${data.activasCount} (${data.canceladasCount} canceladas excluidas)</div>
+      </div>
+    </div>
+
+    <table style="width:100%; border-collapse:collapse; font-size:9.5px; margin-bottom:14px;">
+      <thead>
+        <tr style="background:#e0f2fe; border:1px solid #000;">
+          <th style="padding:5px 4px; border:1px solid #000; text-align:center; width:24px;">#</th>
+          <th style="padding:5px 4px; border:1px solid #000; text-align:left; width:58px;">Folio</th>
+          <th style="padding:5px 4px; border:1px solid #000; text-align:left; width:66px;">Fecha</th>
+          <th style="padding:5px 4px; border:1px solid #000; text-align:left;">Cliente</th>
+          <th style="padding:5px 4px; border:1px solid #000; text-align:left; width:70px;">Factura(s)</th>
+          <th style="padding:5px 4px; border:1px solid #000; text-align:right; width:74px;">Importe</th>
+          <th style="padding:5px 4px; border:1px solid #000; text-align:right; width:66px;">IVA</th>
+          <th style="padding:5px 4px; border:1px solid #000; text-align:right; width:66px;">IEPS</th>
+          <th style="padding:5px 4px; border:1px solid #000; text-align:right; width:78px;">Total Neto</th>
+          <th style="padding:5px 4px; border:1px solid #000; text-align:center; width:40px;">SAP</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${data.rows.map((r, idx) => {
+          const stCss = r.isCancelada ? 'text-decoration:line-through; color:#64748b; background:#f8fafc;' : '';
+          return `
+            <tr style="border:1px solid #cbd5e1; page-break-inside:avoid; ${stCss}">
+              <td style="padding:4px; border:1px solid #cbd5e1; text-align:center;">${idx + 1}</td>
+              <td style="padding:4px; border:1px solid #cbd5e1; font-weight:bold;">${escapeHtmlAttr(r.folioLabel)}</td>
+              <td style="padding:4px; border:1px solid #cbd5e1;">${escapeHtmlAttr(r.fechaEmision)}</td>
+              <td style="padding:4px; border:1px solid #cbd5e1;">${escapeHtmlAttr(r.clienteNombre)}${r.isCancelada ? ' [CANCELADA]' : ''}</td>
+              <td style="padding:4px; border:1px solid #cbd5e1; font-family:monospace;">${escapeHtmlAttr(r.facturas || '-')}</td>
+              <td style="padding:4px; border:1px solid #cbd5e1; text-align:right;">${formatCurrency(r.importe)}</td>
+              <td style="padding:4px; border:1px solid #cbd5e1; text-align:right;">${formatCurrency(r.iva)}</td>
+              <td style="padding:4px; border:1px solid #cbd5e1; text-align:right;">${formatCurrency(r.ieps)}</td>
+              <td style="padding:4px; border:1px solid #cbd5e1; text-align:right; font-weight:bold;">${formatCurrency(r.total)}</td>
+              <td style="padding:4px; border:1px solid #cbd5e1; text-align:center;">&#9744;</td>
+            </tr>
+          `;
+        }).join('')}
+      </tbody>
+      <tfoot>
+        <tr style="background:#f1f5f9; border:2px solid #000; font-weight:bold; font-size:10.5px;">
+          <td colspan="5" style="padding:6px 4px; border:1px solid #000; text-align:right;">TOTALES ACTIVOS (${data.activasCount} NOTAS):</td>
+          <td style="padding:6px 4px; border:1px solid #000; text-align:right;">${formatCurrency(data.sumImporte)}</td>
+          <td style="padding:6px 4px; border:1px solid #000; text-align:right;">${formatCurrency(data.sumIva)}</td>
+          <td style="padding:6px 4px; border:1px solid #000; text-align:right;">${formatCurrency(data.sumIeps)}</td>
+          <td style="padding:6px 4px; border:1px solid #000; text-align:right; color:#dc2626;">${formatCurrency(data.sumNeto)}</td>
+          <td style="padding:6px 4px; border:1px solid #000;"></td>
+        </tr>
+      </tfoot>
+    </table>
+  `;
+
+  printArea.appendChild(div);
+  window.print();
+};
 
 // --- FUNCIONES GLOBALIZADAS: EXPORTACIÓN A EXCEL / CSV Y RECORDATORIOS WHATSAPP ---
 window.exportReportToCSV = function() {

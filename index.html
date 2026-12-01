@@ -1785,7 +1785,7 @@
             <div class="card-title">Módulo de Reportes y Estadísticas</div>
 
             <!-- Selector de Pestañas de Reportes -->
-            <div style="display:flex; border-bottom: 2px solid var(--border-color); margin-bottom: 20px; gap: 16px;">
+            <div style="display:flex; border-bottom: 2px solid var(--border-color); margin-bottom: 20px; gap: 16px; flex-wrap: wrap;">
               <button id="tab-rep-general" class="btn"
                 style="background:none; border:none; border-bottom: 3px solid var(--accent-color); color:var(--primary-color); font-weight:700; border-radius:0; padding:8px 12px; cursor:pointer;">
                 <i class="fa-solid fa-magnifying-glass"></i> Buscador de Notas
@@ -1793,6 +1793,10 @@
               <button id="tab-rep-statistics" class="btn"
                 style="background:none; border:none; color:var(--text-muted); font-weight:600; border-radius:0; padding:8px 12px; cursor:pointer;">
                 <i class="fa-solid fa-chart-line"></i> Estadísticas de Devoluciones
+              </button>
+              <button id="tab-rep-cuadre-sap" class="btn"
+                style="background:none; border:none; color:var(--text-muted); font-weight:600; border-radius:0; padding:8px 12px; cursor:pointer;">
+                <i class="fa-solid fa-scale-balanced"></i> Cuadre 1 a 1 (SAP)
               </button>
             </div>
 
@@ -2151,6 +2155,132 @@
                 </div>
               </div>
             </div>
+
+            <!-- PANEL C: CUADRE 1 A 1 CONTRA SAP (DESGLOSE IMPORTE, IVA, IEPS, TOTAL NETO) -->
+            <div id="panel-rep-cuadre-sap" class="hidden">
+              <div class="card"
+                style="background-color: #f8fafc; margin-bottom: 18px; border-left: 5px solid #0284c7;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                  <div class="card-title" style="font-size:14.5px; margin:0; color: var(--primary-color);">
+                    <i class="fa-solid fa-scale-balanced"></i> Reporte de Cuadre Nota por Nota (1 a 1 contra SAP)
+                  </div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="setCuadreSapPeriod('mes_anterior')" style="font-size:11.5px;">
+                      <i class="fa-solid fa-calendar-minus"></i> Mes Anterior
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="setCuadreSapPeriod('mes_actual')" style="font-size:11.5px;">
+                      <i class="fa-solid fa-calendar-day"></i> Este Mes
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="setCuadreSapPeriod('todo')" style="font-size:11.5px;">
+                      <i class="fa-solid fa-calendar"></i> Todo
+                    </button>
+                  </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap:12px; align-items:flex-end;">
+                  <div class="form-group" style="margin-bottom:0;">
+                    <label style="font-size:11px; font-weight:700;">Tipo de Nota</label>
+                    <select id="sap-tipo-nota" class="form-control" style="font-size:12px;">
+                      <option value="Fisico" selected>Notas Físicas (Predeterminado)</option>
+                      <option value="Financiero">Notas Financieras</option>
+                      <option value="">Todas (Físicas + Financieras)</option>
+                    </select>
+                  </div>
+                  <div class="form-group" style="margin-bottom:0;">
+                    <label style="font-size:11px; font-weight:700;">Sucursal</label>
+                    <select id="sap-sucursal" class="form-control" style="font-size:12px;">
+                      <option value="">-- Todas --</option>
+                    </select>
+                  </div>
+                  <div class="form-group" style="margin-bottom:0;">
+                    <label style="font-size:11px; font-weight:700;">Cliente</label>
+                    <select id="sap-cliente" class="form-control" style="font-size:12px;">
+                      <option value="">-- Todos --</option>
+                    </select>
+                  </div>
+                  <div class="form-group" style="margin-bottom:0;">
+                    <label style="font-size:11px; font-weight:700;">Desde</label>
+                    <input type="date" id="sap-fecha-inicio" class="form-control" style="font-size:12px;">
+                  </div>
+                  <div class="form-group" style="margin-bottom:0;">
+                    <label style="font-size:11px; font-weight:700;">Hasta</label>
+                    <input type="date" id="sap-fecha-fin" class="form-control" style="font-size:12px;">
+                  </div>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-top:14px;">
+                  <label style="display:flex; align-items:center; gap:8px; font-size:12px; font-weight:600; color:#475569; cursor:pointer; margin:0;">
+                    <input type="checkbox" id="sap-incluir-canceladas">
+                    Mostrar notas Canceladas en la lista (se muestran tachadas y NO suman en los totales)
+                  </label>
+                  <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="renderCuadreSapReport()" style="height:36px;">
+                      <i class="fa-solid fa-rotate"></i> Actualizar Lista
+                    </button>
+                    <button type="button" class="btn btn-success btn-sm" onclick="exportCuadreSapToCSV()"
+                      style="background-color:#16a34a; color:#fff; font-weight:700; border:none; height:36px;">
+                      <i class="fa-solid fa-file-excel"></i> Descargar Excel / CSV (1 a 1 SAP)
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="printCuadreSapReport()"
+                      style="background-color:#0f172a; color:#fff; font-weight:700; border:none; height:36px;">
+                      <i class="fa-solid fa-print"></i> Imprimir PDF para Cuadrar SAP
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Resumen de Totales para Cuadre Directo con SAP -->
+              <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap:12px; margin-bottom:18px;">
+                <div style="background:#fff; border:1px solid var(--border-color); border-left:4px solid #64748b; padding:12px 14px; border-radius:6px;">
+                  <div style="font-size:11px; font-weight:700; color:#64748b;">NOTAS ACTIVAS</div>
+                  <div id="sap-kpi-count" style="font-size:20px; font-weight:800; color:#0f172a;">0</div>
+                  <div id="sap-kpi-canceladas" style="font-size:11px; color:#94a3b8;">0 canceladas excluidas</div>
+                </div>
+                <div style="background:#fff; border:1px solid var(--border-color); border-left:4px solid #0f172a; padding:12px 14px; border-radius:6px;">
+                  <div style="font-size:11px; font-weight:700; color:#475569;">IMPORTE (SUBTOTAL)</div>
+                  <div id="sap-kpi-importe" style="font-size:20px; font-weight:800; color:#0f172a;">$0.00</div>
+                </div>
+                <div style="background:#fff; border:1px solid var(--border-color); border-left:4px solid #0284c7; padding:12px 14px; border-radius:6px;">
+                  <div style="font-size:11px; font-weight:700; color:#0369a1;">IVA (16%)</div>
+                  <div id="sap-kpi-iva" style="font-size:20px; font-weight:800; color:#0284c7;">$0.00</div>
+                </div>
+                <div style="background:#fff; border:1px solid var(--border-color); border-left:4px solid #b45309; padding:12px 14px; border-radius:6px;">
+                  <div style="font-size:11px; font-weight:700; color:#b45309;">IEPS (8%)</div>
+                  <div id="sap-kpi-ieps" style="font-size:20px; font-weight:800; color:#b45309;">$0.00</div>
+                </div>
+                <div style="background:#fff; border:1px solid var(--border-color); border-left:4px solid #dc2626; padding:12px 14px; border-radius:6px;">
+                  <div style="font-size:11px; font-weight:700; color:#b91c1c;">TOTAL NETO</div>
+                  <div id="sap-kpi-neto" style="font-size:20px; font-weight:800; color:#dc2626;">$0.00</div>
+                </div>
+              </div>
+
+              <!-- Tabla 1 a 1 -->
+              <div class="table-container">
+                <table class="table-modern" id="table-rep-cuadre-sap" style="font-size:12px;">
+                  <thead>
+                    <tr>
+                      <th style="text-align:center; width:36px;">#</th>
+                      <th>Folio</th>
+                      <th>Fecha</th>
+                      <th>Cliente</th>
+                      <th>Factura(s)</th>
+                      <th>Estado</th>
+                      <th style="text-align:right;">Importe ($)</th>
+                      <th style="text-align:right;">IVA ($)</th>
+                      <th style="text-align:right;">IEPS ($)</th>
+                      <th style="text-align:right;">Total Neto ($)</th>
+                      <th style="text-align:center;">Ver</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <!-- Dinámico -->
+                  </tbody>
+                  <tfoot id="tfoot-rep-cuadre-sap">
+                    <!-- Totales -->
+                  </tfoot>
+                </table>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -2455,8 +2585,8 @@
   </div>
 
   <!-- Scripts -->
-  <script src="mockData.js?v=55"></script>
-  <script src="app.js?v=55"></script>
+  <script src="mockData.js?v=56"></script>
+  <script src="app.js?v=56"></script>
 
   <!-- Inicialización de Gráficas de Inteligencia de Negocio (Chart.js) -->
   <script>
