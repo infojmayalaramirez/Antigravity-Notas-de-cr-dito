@@ -1871,7 +1871,12 @@ async function _pullFromFirebaseInternal() {
                         SET cliente_nombre = CASE WHEN ISNULL(cliente_nombre,'')='' OR cliente_nombre=id_cliente THEN @cliNom ELSE cliente_nombre END,
                             estado_operacion = CASE WHEN @op='Cancelada' THEN 'Cancelada' ELSE estado_operacion END,
                             estado_autorizacion = CASE WHEN @aut IN ('Firmada','Rechazada','Autorizada') THEN @aut ELSE estado_autorizacion END,
-                            datos_json = CASE WHEN @op='Cancelada' OR @aut IN ('Firmada','Rechazada') THEN @json ELSE datos_json END
+                            datos_json = CASE
+                                WHEN (@op='Cancelada' OR @aut IN ('Firmada','Rechazada'))
+                                     AND ISNULL(datos_json,'') NOT LIKE '%data:image/%'
+                                THEN @json
+                                ELSE datos_json
+                            END
                         WHERE id_nota=@id
                 `).catch((err) => console.warn('[Firebase Pull Nota]', targetId, err.message));
         }

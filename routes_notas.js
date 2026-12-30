@@ -34,15 +34,42 @@ module.exports = function registrarRutasNotas(app, ctx) {
     }
 
     // ------------------------------------------------------------------
-    // GET /api/notas
+    // GET /api/notas  y  GET /api/notas/:id (con evidencias fotográficas completas)
     // ------------------------------------------------------------------
+    function stripNotePhotosForBulk(n) {
+        if (!n || typeof n !== 'object') return n;
+        const fotosArr = Array.isArray(n.incidenciaFotos) ? n.incidenciaFotos.filter(Boolean) : [];
+        const singleFoto = n.incidenciaFoto || null;
+        const count = fotosArr.length > 0 ? fotosArr.length : (singleFoto ? 1 : 0);
+        if (count === 0) return n;
+        const slim = { ...n, tieneFotos: true, cantidadFotos: count };
+        delete slim.incidenciaFoto;
+        delete slim.incidenciaFotos;
+        return slim;
+    }
+
     app.get('/api/notas', async (req, res) => {
         try {
             const pool = await getPool();
             const r = await pool.request().query(SQL_SELECT_NOTAS + ' ORDER BY fecha_emision DESC, id_nota DESC');
-            res.json(r.recordset.map(rowToNota));
+            const includeFotos = req.query.includeFotos === '1';
+            res.json(r.recordset.map(row => includeFotos ? rowToNota(row) : stripNotePhotosForBulk(rowToNota(row))));
         } catch (error) {
             console.error('[GET /api/notas]', error.message);
+            res.status(500).json({ error: error.message });
+        }
+    });
+
+    app.get('/api/notas/:id', async (req, res) => {
+        try {
+            const idNum = soloDigitos(req.params.id);
+            if (!Number.isFinite(idNum)) return res.status(400).json({ error: 'ID de nota inválido.' });
+            const pool = await getPool();
+            const row = await cargarNota(pool, idNum);
+            if (!row) return res.status(404).json({ error: 'Nota no encontrada.' });
+            res.json(rowToNota(row));
+        } catch (error) {
+            console.error('[GET /api/notas/:id]', error.message);
             res.status(500).json({ error: error.message });
         }
     });
@@ -113,6 +140,13 @@ module.exports = function registrarRutasNotas(app, ctx) {
 
                 if (existente) {
                     const ex = rowToNota(existente);
+                    // Preservar fotos ya guardadas en SQL si el cliente reenvía la nota sin base64
+                    if ((!Array.isArray(nota.incidenciaFotos) || nota.incidenciaFotos.length === 0) && Array.isArray(ex.incidenciaFotos) && ex.incidenciaFotos.length > 0) {
+                        nota.incidenciaFotos = ex.incidenciaFotos;
+                    }
+                    if (!nota.incidenciaFoto && ex.incidenciaFoto) {
+                        nota.incidenciaFoto = ex.incidenciaFoto;
+                    }
                     if (ex.estado_autorizacion !== 'Borrador') {
                         // Nota ya emitida: protegemos contra clientes desactualizados.
                         // - Cancelada es definitiva. - Las firmas solo se suman. - El estado solo avanza.
@@ -401,6 +435,7 @@ module.exports = function registrarRutasNotas(app, ctx) {
                 };
             });
 
+            const includeFotos = req.query.includeFotos === '1';
             res.json({
                 clientes: cliR.recordset,
                 operadores: opeR.recordset,
@@ -409,7 +444,7 @@ module.exports = function registrarRutasNotas(app, ctx) {
                 presupuestos: presR.recordset,
                 usuarios: usuR.recordset.map(u => ({ ...u, id: u.id_usuario, bloqueado: !!u.bloqueado })),
                 sucursales: sucR.recordset,
-                notas: notasR.recordset.map(rowToNota),
+                notas: notasR.recordset.map(r => includeFotos ? rowToNota(r) : stripNotePhotosForBulk(rowToNota(r))),
                 faltantes,
                 conteosPicking,
                 ultimoFolioReservado: folR.recordset[0].u,

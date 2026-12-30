@@ -151,7 +151,7 @@ function normalizeFirebaseStore(fbData) {
 
 async function fetchStoreFromFirebase() {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 5000);
+  const timer = setTimeout(() => ctrl.abort(), 15000);
   try {
     const res = await _nativeFetch(`${FIREBASE_RTDB_URL}/store.json?t=${Date.now()}`, {
       cache: 'no-store',
@@ -628,7 +628,7 @@ async function fetchFromSQLServer() {
   if (SQL_TUNNEL_BASE) {
     try {
       const fetchCtrl = new AbortController();
-      const fetchTimer = setTimeout(() => fetchCtrl.abort(), 8000);
+      const fetchTimer = setTimeout(() => fetchCtrl.abort(), 20000);
       const res = await _nativeFetch(`${SQL_TUNNEL_BASE}/api/catalogos/all`, {
         cache: 'no-store',
         headers: { 'Accept': 'application/json' },
@@ -4304,21 +4304,21 @@ window.viewNotaDetail = function(notaId, keepView = false) {
       ? nota.incidenciaFotos
       : (nota.incidenciaFoto ? [nota.incidenciaFoto] : []);
 
-    if (fotosList.length > 0) {
+    const renderFotosGrid = (list) => {
       containerFoto.classList.remove('hidden');
       const detFotoLegacy = document.getElementById('det-foto');
-      if (detFotoLegacy) detFotoLegacy.src = fotosList[0];
+      if (detFotoLegacy) detFotoLegacy.src = list[0];
       const detTitle = document.getElementById('det-fotos-title');
       if (detTitle) {
-        detTitle.textContent = `Evidencia Fotográfica de Incidencia / Facturas (${fotosList.length} ${fotosList.length === 1 ? 'imagen' : 'imágenes'})`;
+        detTitle.textContent = `Evidencia Fotográfica de Incidencia / Facturas (${list.length} ${list.length === 1 ? 'imagen' : 'imágenes'})`;
       }
       const detGrid = document.getElementById('det-fotos-grid');
       if (detGrid) {
-        const cols = fotosList.length === 1
+        const cols = list.length === 1
           ? 'minmax(200px, 420px)'
-          : (fotosList.length === 2 ? 'repeat(2, minmax(180px, 1fr))' : 'repeat(auto-fit, minmax(175px, 1fr))');
+          : (list.length === 2 ? 'repeat(2, minmax(180px, 1fr))' : 'repeat(auto-fit, minmax(175px, 1fr))');
         detGrid.style.gridTemplateColumns = cols;
-        detGrid.innerHTML = fotosList.map((src, idx) => `
+        detGrid.innerHTML = list.map((src, idx) => `
           <div class="det-foto-card">
             <img src="${src}" alt="Evidencia ${idx + 1}" onclick="window.open('${src}', '_blank')" title="Clic para abrir imagen ${idx + 1}" />
             <div style="font-size: 11px; font-weight: 700; color: #475569; margin-top: 6px;">
@@ -4327,6 +4327,35 @@ window.viewNotaDetail = function(notaId, keepView = false) {
           </div>
         `).join('');
       }
+    };
+
+    if (fotosList.length > 0) {
+      renderFotosGrid(fotosList);
+    } else if (nota.tieneFotos) {
+      containerFoto.classList.remove('hidden');
+      const detTitle = document.getElementById('det-fotos-title');
+      if (detTitle) detTitle.textContent = `Cargando evidencia fotográfica (${nota.cantidadFotos || 1})...`;
+      const detGrid = document.getElementById('det-fotos-grid');
+      if (detGrid) detGrid.innerHTML = '<div style="padding:12px;color:#64748b;font-size:12px;">Cargando imágenes desde el servidor...</div>';
+      const targetUrl = `${SQL_TUNNEL_BASE || window.location.origin}/api/notas/${encodeURIComponent(nota.id)}`;
+      _nativeFetch(targetUrl, { cache: 'no-store' })
+        .then(r => r.ok ? r.json() : null)
+        .then(full => {
+          if (!full) return;
+          const loaded = (Array.isArray(full.incidenciaFotos) && full.incidenciaFotos.length > 0)
+            ? full.incidenciaFotos
+            : (full.incidenciaFoto ? [full.incidenciaFoto] : []);
+          if (loaded.length > 0) {
+            nota.incidenciaFotos = loaded;
+            nota.incidenciaFoto = loaded[0];
+            renderFotosGrid(loaded);
+          } else {
+            containerFoto.classList.add('hidden');
+          }
+        })
+        .catch(() => {
+          if (detGrid) detGrid.innerHTML = '<div style="padding:12px;color:#991b1b;font-size:12px;">No se pudieron cargar las imágenes en este momento.</div>';
+        });
     } else {
       containerFoto.classList.add('hidden');
     }
